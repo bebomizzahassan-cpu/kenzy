@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Virtual Fashion Mirror V5 — التتبع التلقائي للجسم</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- MediaPipe Pose لالتقاط وتتبع حركة الكتفين والجسم -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
+
+  <style>
+    :root {
+      --bg: #0e0e12;
+      --panel: #171720;
+      --border: #2e2e3d;
+      --gold: #e2b659;
+      --gold-hover: #f0cb77;
+      --text: #ffffff;
+      --muted: #9e9ba6;
+      --success: #2ea043;
+      --danger: #e05656;
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Cairo", system-ui, sans-serif;
+      min-height: 100vh;
+    }
+
+    header {
+      text-align: center;
+      padding: 14px 16px;
+      border-bottom: 1px solid #232330;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--gold);
+    }
+
+    .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+
+    main { max-width: 1100px; margin: 0 auto; padding: 12px; }
+
+    .layout { display: grid; gap: 16px; grid-template-columns: 1fr; }
+    @media (min-width: 760px) {
+      .layout { grid-template-columns: 1.3fr 0.7fr; align-items: start; }
+    }
+
+    .stage-container {
+      position: relative;
+      background: #14141c;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .stage {
+      position: relative;
+      width: 100%;
+      height: min(68vh, 650px);
+      min-height: 400px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0d0d13;
+      overflow: hidden;
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1); /* مرآة للوجه والجسم */
+    }
+
+    #overlay {
+      position: absolute;
+      width: 42%;
+      height: auto;
+      max-height: 88%;
+      left: 29%;
+      top: 18%;
+      object-fit: contain;
+      opacity: 0.92;
+      pointer-events: auto;
+      touch-action: none;
+      cursor: grab;
+      z-index: 3;
+      transition: left 0.08s linear, top 0.08s linear, width 0.08s linear;
+      filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.65));
+    }
+
+    #overlay.manual { transition: none; }
+
+    .hud-top {
+      position: absolute;
+      top: 10px; left: 10px; right: 10px;
+      text-align: center;
+      background: rgba(14, 14, 18, 0.8);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 12px;
+      z-index: 6;
+    }
+
+    .status {
+      position: absolute;
+      bottom: 10px; left: 10px;
+      background: rgba(14, 14, 18, 0.85);
+      border: 1px solid rgba(226, 182, 89, 0.4);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 11.5px;
+      color: var(--gold);
+      display: flex; align-items: center; gap: 6px;
+      z-index: 6;
+    }
+
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .live .dot { background: #3fb950; box-shadow: 0 0 8px #3fb950; }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: grid;
+      gap: 12px;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+    button, .upload {
+      border: 1px solid #434050;
+      background: #24232e;
+      color: #fff;
+      border-radius: 12px;
+      padding: 10px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+
+    button.primary { background: var(--gold); color: #17130a; border-color: var(--gold); font-weight: 700; }
+    button.success { background: var(--success); border-color: var(--success); }
+    button.active { background: rgba(226,182,89,0.2); border-color: var(--gold); color: var(--gold); }
+
+    .catalog {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+      max-height: 150px; overflow-y: auto;
+    }
+
+    .design {
+      border: 1px solid #363442; border-radius: 10px; padding: 4px;
+      background: #1c1b24; cursor: pointer; text-align: center;
+    }
+    .design.active { border: 2px solid var(--gold); }
+    .design img { width: 100%; height: 65px; object-fit: contain; }
+    .design span { display: block; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .range {
+      display: grid; grid-template-columns: 80px 1fr 38px; align-items: center; gap: 8px;
+      font-size: 12px; background: rgba(255,255,255,0.03); padding: 6px 10px; border-radius: 8px;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--gold); }
+    input[type="file"] { display: none; }
+    canvas { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Virtual Fashion Mirror V5</h1>
+    <div class="sub">تتبع تلقائي للجسم والكتفين — الفستان يتحرك معك مباشرة</div>
+  </header>
+
+  <main>
+    <div class="layout">
+      <!-- الكاميرا -->
+      <section class="stage-container">
+        <div class="stage" id="stage">
+          <video id="camera" autoplay playsinline muted></video>
+          <img id="overlay" alt="الفستان">
+          <div class="hud-top" id="hint">جاري تشغيل الكاميرا وتفعيل الذكاء الاصطناعي للتعرف على الجسم...</div>
+          <div class="status" id="statusBadge"><span class="dot"></span><span id="statusText">جاري الاتصال...</span></div>
+        </div>
+      </section>
+
+      <!-- التحكم -->
+      <section class="panel">
+        <button type="button" id="toggleAI" class="primary">✨ التتبع التلقائي للجسم: مفعّل</button>
+
+        <div class="grid-2">
+          <button type="button" id="startBtn">▶ إعادة تشغيل الكاميرا</button>
+          <button type="button" id="snapshotBtn" class="success">📷 التقاط وحفظ الصورة</button>
+        </div>
+
+        <div class="catalog" id="catalog"></div>
+
+        <div class="grid-2">
+          <label class="upload" for="files">＋ إضافة فستان (PNG)</label>
+          <input id="files" type="file" accept="image/*" multiple>
+          <button type="button" id="resetBtn">↺ ضبط افتراضي</button>
+        </div>
+
+        <div style="display:grid; gap:6px;">
+          <div class="range"><span>الحجم</span><input id="size" type="range" min="15" max="120" value="48"><span id="val-size">48%</span></div>
+          <div class="range"><span>الارتفاع</span><input id="offsetY" type="range" min="-20" max="40" value="0"><span id="val-offsetY">0%</span></div>
+          <div class="range"><span>الشفافية</span><input id="opacity" type="range" min="30" max="100" value="95"><span id="val-opacity">95%</span></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <canvas id="canvas"></canvas>
+
+  <script>
+    (() => {
+      const makeSvgUri = (svg) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.trim());
+      const goldDressFront = makeSvgUri(`
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 620">
+          <defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#f7df99"/><stop offset="45%" stop-color="#e2b659"/><stop offset="100%" stop-color="#9e7320"/>
+          </linearGradient></defs>
+          <path d="M126 36 C126 78, 120 108, 114 134" stroke="#e2b659" stroke-width="10" fill="none"/>
+          <path d="M234 36 C234 78, 240 108, 246 134" stroke="#e2b659" stroke-width="10" fill="none"/>
+          <path d="M110 128 Q180 172 250 128 L234 232 Q180 250 126 232 Z" fill="url(#g)" stroke="#f9e6ad" stroke-width="2"/>
+          <path d="M126 232 Q180 248 234 232 L322 572 Q250 606 180 606 Q110 606 38 572 Z" fill="url(#g)" stroke="#f9e6ad" stroke-width="2"/>
+          <path d="M124 226 Q180 244 236 226 L234 244 Q180 262 126 244 Z" fill="#8b6216"/>
+        </svg>
+      `);
+
+      const stage = document.getElementById('stage');
+      const video = document.getElementById('camera');
+      const overlay = document.getElementById('overlay');
+      const hint = document.getElementById('hint');
+      const statusBadge = document.getElementById('statusBadge');
+      const statusText = document.getElementById('statusText');
+      const toggleAIBtn = document.getElementById('toggleAI');
+      const catalog = document.getElementById('catalog');
+      const slSize = document.getElementById('size');
+      const slOffsetY = document.getElementById('offsetY');
+      const slOpacity = document.getElementById('opacity');
+
+      let autoTrack = true;
+      let items = [{ id: 'gold', name: 'الفستان الذهبي', src: goldDressFront }];
+      let activeId = 'gold';
+      let currentScale = 1.65;
+
+      function renderCatalog() {
+        catalog.innerHTML = '';
+        items.forEach(item => {
+          const d = document.createElement('div');
+          d.className = `design ${item.id === activeId ? 'active' : ''}`;
+          d.innerHTML = `<img src="${item.src}"><span>${item.name}</span>`;
+          d.onclick = () => { activeId = item.id; overlay.src = item.src; renderCatalog(); };
+          catalog.appendChild(d);
+        });
+      }
+
+      toggleAIBtn.onclick = () => {
+        autoTrack = !autoTrack;
+        toggleAIBtn.textContent = autoTrack ? '✨ التتبع التلقائي للجسم: مفعّل' : '✋ التتبع التلقائي: متوقف (سحب يدوي)';
+        toggleAIBtn.classList.toggle('primary', autoTrack);
+        overlay.classList.toggle('manual', !autoTrack);
+      };
+
+      // إعداد MediaPipe Pose للتتبع التلقائي للكتفين والجسم
+      const pose = new Pose({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}` });
+      pose.setOptions({ modelComplexity: 1, smoothLandmarks: true, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5 });
+
+      pose.onResults((results) => {
+        if (!autoTrack || !results.poseLandmarks) return;
+        const lm = results.poseLandmarks;
+        const leftShoulder = lm[11];  // الكتف الأيسر
+        const rightShoulder = lm[12]; // الكتف الأيمن
+
+        if (leftShoulder && rightShoulder && leftShoulder.visibility > 0.4 && rightShoulder.visibility > 0.4) {
+          hint.textContent = 'تم التعرف على الجسم! قف مستقيم أمام الكاميرا';
+          // عكس الإحداثي X لأن الكاميرا مرآة
+          const lx = 1 - leftShoulder.x;
+          const rx = 1 - rightShoulder.x;
+          const centerX = (lx + rx) / 2;
+          const centerY = (leftShoulder.y + rightShoulder.y) / 2;
+          const shoulderDist = Math.abs(lx - rx);
+
+          // حساب عرض الفستان ومكانه بناءً على عرض الكتفين
+          const widthPct = Math.min(120, Math.max(22, shoulderDist * 100 * (Number(slSize.value) / 24)));
+          const leftPct = (centerX * 100) - (widthPct / 2);
+          const topPct = (centerY * 100) - 6 + Number(slOffsetY.value);
+
+          overlay.style.width = `${widthPct}%`;
+          overlay.style.left = `${leftPct}%`;
+          overlay.style.top = `${topPct}%`;
+          overlay.style.opacity = Number(slOpacity.value) / 100;
+        }
+      });
+
+      // تشغيل الكاميرا وتغذية الذكاء الاصطناعي
+      async function startCamera() {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+          video.srcObject = stream;
+          statusBadge.classList.add('live');
+          statusText.textContent = 'الكاميرا تعمل + تتبع ذكي';
+          hint.textContent = 'قف أمام الكاميرا بحيث يظهر كتفاك ووجهك';
+
+          const mpCam = new Camera(video, {
+            onFrame: async () => { await pose.send({ image: video }); },
+            width: 640, height: 480
+          });
+          mpCam.start();
+        } catch (err) {
+          hint.textContent = '⚠️ تأكد من فتح الموقع عبر رابط HTTPS والموافقة على إذن الكاميرا';
+          statusText.textContent = 'خطأ في الكاميرا';
+        }
+      }
+
+      document.getElementById('startBtn').onclick = startCamera;
+      document.getElementById('resetBtn').onclick = () => { slSize.value = 48; slOffsetY.value = 0; slOpacity.value = 95; updateLabels(); };
+
+      function updateLabels() {
+        document.getElementById('val-size').textContent = slSize.value + '%';
+        document.getElementById('val-offsetY').textContent = slOffsetY.value + '%';
+        document.getElementById('val-opacity').textContent = slOpacity.value + '%';
+        overlay.style.opacity = Number(slOpacity.value) / 100;
+      }
+      [slSize, slOffsetY, slOpacity].forEach(el => el.oninput = updateLabels);
+
+      // إضافة فساتين مخصصة
+      document.getElementById('files').onchange = (e) => {
+        Array.from(e.target.files).forEach(file => {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const id = 'u_' + Date.now();
+            items.push({ id, name: file.name.replace(/\.[^/.]+$/, ''), src: ev.target.result });
+            activeId = id; overlay.src = ev.target.result; renderCatalog();
+          };
+          reader.readAsDataURL(file);
+        });
+      };
+
+      // التقاط وحفظ الصورة
+      document.getElementById('snapshotBtn').onclick = () => {
+        const canvas = document.getElementById('canvas');
+        const rect = stage.getBoundingClientRect();
+        canvas.width = rect.width * 2; canvas.height = rect.height * 2;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(2, 2);
+        ctx.save();
+        ctx.translate(rect.width, 0); ctx.scale(-1, 1);
+        ctx.drawImage(video, 0, 0, rect.width, rect.height);
+        ctx.restore();
+
+        const ovRect = overlay.getBoundingClientRect();
+        ctx.globalAlpha = Number(slOpacity.value) / 100;
+        ctx.drawImage(overlay, ovRect.left - rect.left, ovRect.top - rect.top, ovRect.width, ovRect.height);
+
+        const a = document.createElement('a');
+        a.download = `mirror-v5-${Date.now()}.png`;
+        a.href = canvas.toDataURL('image/png');
+        a.click();
+      };
+
+      // التشغيل الفوري عند فتح الموقع
+      overlay.src = goldDressFront;
+      renderCatalog();
+      updateLabels();
+      startCamera();
+    })();
+  </script>
+</body>
+</html>
